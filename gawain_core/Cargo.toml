@@ -1,0 +1,14 @@
+[package]
+name        = "gawain_core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Real-time-safe DSP core for the Gawain audio framework"
+
+[features]
+default = ["std"]
+std     = ["serde/std"]
+serde   = ["dep:serde"]
+
+[dependencies]
+serde = { workspace = true, optional = true }

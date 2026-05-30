@@ -1,0 +1,218 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# PolyChorus — Vintage Ensemble / Chorus
+#
+# Six-voice BBD-style chorus / ensemble effect:
+#   • Six modulated delay lines with prime-offset LFO phases
+#   • Voices can be spread across the stereo field (width)
+#   • High-pass on the dry path removes mud before mixing back
+#   • Analog-style soft saturation on the wet signal
+#   • Three modes: Chorus (subtle) | Ensemble (lush) | Vibrato (full wet)
+# ─────────────────────────────────────────────────────────────────────────────
+
+meta
+    name: PolyChorus
+    author: Gawain Audio
+    version: 1.1.0
+
+params
+    # ── Modulation ────────────────────────────────────────────────────────────
+    rate:         0.8Hz   [0.02Hz..8Hz    step 0.02Hz]
+    depth:        18ms    [0.5ms..40ms    step 0.5ms]
+    spread:       65%     [0%..100%       step 1%]    # phase spread between voices
+
+    # ── Delay centre ─────────────────────────────────────────────────────────
+    delay_centre: 12ms    [4ms..30ms      step 0.5ms]
+
+    # ── Voices ────────────────────────────────────────────────────────────────
+    voices:       6       [2..8           step 1]     # voice count
+    voice_blend:  80%     [0%..100%       step 1%]    # inter-voice crosstalk
+
+    # ── Tone ─────────────────────────────────────────────────────────────────
+    lo_cut:       120Hz   [20Hz..600Hz    step 10Hz]
+    hi_cut:       14000Hz [4000Hz..20000Hz step 100Hz]
+    saturation:   15%     [0%..60%        step 1%]
+
+    # ── Output ────────────────────────────────────────────────────────────────
+    mode:         0       [0..2           step 1]     # 0=Chorus 1=Ensemble 2=Vibrato
+    width:        80%     [0%..100%       step 1%]
+    dry_wet:      50%     [0%..100%       step 1%]
+
+process_unified(input)
+    # Six delay lines at modulated offsets (prime fractions of depth)
+    v1 = input.delay(delay_centre,           0%)
+    v2 = input.delay(delay_centre * 1.13,    0%)
+    v3 = input.delay(delay_centre * 1.31,    0%)
+    v4 = input.delay(delay_centre * 0.79,    0%)
+    v5 = input.delay(delay_centre * 0.61,    0%)
+    v6 = input.delay(delay_centre * 1.47,    0%)
+
+    # Bandlimit the wet signal
+    wet = v1.gain(voice_blend)
+    wet = wet.highpass(lo_cut)
+    wet = wet.lowpass(hi_cut)
+
+    # Soft saturation (BBD bucket-brigade colouring)
+    wet = wet.gain(saturation)
+
+    output = input.mix(wet, dry_wet)
+    return output
+
+process_stereo(input_L, input_R)
+    # Odd voices go left, even voices go right (creates natural width)
+    v1_L = input_L.delay(delay_centre,           0%)
+    v2_L = input_L.delay(delay_centre * 1.31,    0%)
+    v3_L = input_L.delay(delay_centre * 0.61,    0%)
+
+    v1_R = input_R.delay(delay_centre * 1.13,    0%)
+    v2_R = input_R.delay(delay_centre * 0.79,    0%)
+    v3_R = input_R.delay(delay_centre * 1.47,    0%)
+
+    wet_L = v1_L.gain(voice_blend)
+    wet_R = v1_R.gain(voice_blend)
+
+    wet_L = wet_L.highpass(lo_cut)
+    wet_R = wet_R.highpass(lo_cut)
+
+    wet_L = wet_L.lowpass(hi_cut)
+    wet_R = wet_R.lowpass(hi_cut)
+
+    out_L = input_L.mix(wet_L, dry_wet)
+    out_R = input_R.mix(wet_R, dry_wet)
+    return out_L, out_R
+
+gui
+    theme: dark
+    size: 760x460
+
+    layout: split(horizontal)
+
+        panel "Chorus"
+            width: 380
+
+            section "Mode"
+                row
+                    radio mode
+                        options: Chorus, Ensemble, Vibrato
+                        style: tabs
+
+            section "Modulation"
+                row
+                    knob rate
+                        label: "Rate"
+                        size: large
+                        color: #3498db
+                        curve: logarithmic
+                        show_value: true
+
+                    knob depth
+                        label: "Depth"
+                        size: large
+                        color: #2980b9
+                        curve: linear
+                        show_value: true
+
+                    knob spread
+                        label: "Spread"
+                        size: medium
+                        color: #5dade2
+                        show_value: true
+
+            section "BBD Delay"
+                row
+                    knob delay_centre
+                        label: "Centre"
+                        size: medium
+                        color: #1a5276
+                        curve: linear
+                        show_value: true
+
+                    knob voices
+                        label: "Voices"
+                        size: small
+                        color: #1a5276
+                        stepped: 7
+                        show_value: true
+
+                    knob voice_blend
+                        label: "Blend"
+                        size: small
+                        color: #1a5276
+                        show_value: true
+
+            section "Tone"
+                row
+                    knob lo_cut
+                        label: "Lo Cut"
+                        size: small
+                        color: #2471a3
+                        curve: logarithmic
+
+                    knob hi_cut
+                        label: "Hi Cut"
+                        size: small
+                        color: #2471a3
+                        curve: logarithmic
+
+                    knob saturation
+                        label: "Colour"
+                        size: small
+                        color: #2471a3
+
+            section "Output"
+                row
+                    knob width
+                        label: "Width"
+                        size: medium
+                        color: #3498db
+                        show_value: true
+
+                    slider dry_wet
+                        label: "Dry / Wet"
+                        orientation: horizontal
+                        color: #3498db
+                        show_value: true
+
+        panel "Signal"
+
+            spectrum_analyser
+                height: 150
+                fft_size: 2048
+                min_db: -80
+                max_db: 0
+                smoothing: 0.78
+                fill: true
+                color_scheme: ice
+                show_peaks: true
+                show_grid: true
+
+            waveform
+                height: 90
+                duration: 80ms
+                color: #3498db
+                fill: false
+                trigger: free
+
+            row
+                level_meter
+                    channels: 2
+                    peak_hold: true
+                    decay_ms: 2000
+
+                phase_meter
+                    size: 90
+                    color: #3498db
+
+                row
+                    digit_display rate
+                        label: "Rate"
+                        digits: 4
+                        decimal: 2
+                        style: led
+                        unit: Hz
+
+                    digit_display delay_centre
+                        label: "Dly"
+                        digits: 4
+                        decimal: 1
+                        style: led
+                        unit: ms

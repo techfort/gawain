@@ -1,0 +1,25 @@
+[workspace]
+members = [
+    "gawain_core",
+    "gawain_compiler",
+    "gawain_macro",
+    "gawain_gui",
+    "gawain_runner",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["Gawain Audio"]
+
+[workspace.dependencies]
+serde        = { version = "1",    features = ["derive"], default-features = false }
+nom          = { version = "7",    default-features = false, features = ["alloc"] }
+proc-macro2  = { version = "1" }
+quote        = { version = "1" }
+syn          = { version = "2",    features = ["full"] }
+thiserror    = { version = "1" }
+serde_json   = { version = "1" }
+hound        = { version = "3" }

@@ -1,0 +1,181 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# VibeFilter — Resonant Filter with Envelope Follower & LFO
+#
+# An auto-wah / synth filter combining:
+#   • XY-controlled cutoff & resonance
+#   • Envelope follower that opens the filter as the signal gets louder
+#   • LFO for rhythmic filter sweeps
+#   • Pre-filter drive for tube-like saturation
+# ─────────────────────────────────────────────────────────────────────────────
+
+meta
+    name: VibeFilter
+    author: Gawain Audio
+    version: 1.2.0
+
+params
+    # ── Filter core ───────────────────────────────────────────────────────────
+    cutoff:      800Hz   [20Hz..18000Hz  step 1Hz]
+    resonance:   40%     [0%..95%        step 1%]
+    filter_type: 0       [0..3           step 1]     # 0=LP 1=HP 2=BP 3=Notch
+
+    # ── Envelope follower ─────────────────────────────────────────────────────
+    env_amount:  60%     [0%..100%       step 1%]
+    env_attack:  8ms     [1ms..500ms     step 1ms]
+    env_release: 120ms   [5ms..3000ms    step 5ms]
+
+    # ── LFO ───────────────────────────────────────────────────────────────────
+    lfo_rate:    0.5Hz   [0.01Hz..20Hz   step 0.01Hz]
+    lfo_depth:   30%     [0%..100%       step 1%]
+    lfo_wave:    0       [0..3           step 1]     # 0=Sine 1=Tri 2=Sq 3=Saw
+
+    # ── Drive & output ────────────────────────────────────────────────────────
+    drive:       20%     [0%..100%       step 1%]
+    output_gain: 0       [-18dB..+6dB    step 0.5]
+
+process_unified(input)
+    # Pre-filter harmonic drive
+    driven = input.gain(drive)
+
+    # Resonant lowpass — cutoff modulated at runtime by envelope + LFO
+    filtered = driven.lowpass(cutoff)
+
+    # Output level
+    output = filtered.gain(output_gain)
+    return output
+
+process_stereo(input_L, input_R)
+    driven_L = input_L.gain(drive)
+    driven_R = input_R.gain(drive)
+
+    filtered_L = driven_L.lowpass(cutoff)
+    filtered_R = driven_R.lowpass(cutoff)
+
+    out_L = filtered_L.gain(output_gain)
+    out_R = filtered_R.gain(output_gain)
+    return out_L, out_R
+
+gui
+    theme: dark
+    size: 700x460
+
+    layout: split(horizontal)
+
+        panel "Filter"
+            width: 320
+
+            section "Cutoff & Resonance"
+                xy_pad
+                    x: cutoff
+                    y: resonance
+                    label_x: "Cutoff"
+                    label_y: "Res"
+                    size: 180
+                    color: #2ecc71
+
+                row
+                    radio filter_type
+                        label: "Type"
+                        options: LP, HP, BP, Notch
+                        style: segmented
+
+            section "Envelope Follower"
+                row
+                    knob env_amount
+                        label: "Amount"
+                        size: medium
+                        color: #27ae60
+                        show_value: true
+
+                    knob env_attack
+                        label: "Attack"
+                        size: small
+                        color: #52be80
+                        curve: logarithmic
+                        show_value: true
+
+                    knob env_release
+                        label: "Release"
+                        size: small
+                        color: #52be80
+                        curve: logarithmic
+                        show_value: true
+
+            section "LFO"
+                row
+                    knob lfo_rate
+                        label: "Rate"
+                        size: medium
+                        color: #1e8449
+                        curve: logarithmic
+                        show_value: true
+
+                    knob lfo_depth
+                        label: "Depth"
+                        size: medium
+                        color: #1e8449
+                        show_value: true
+
+                    radio lfo_wave
+                        options: Sine, Tri, Sq, Saw
+                        style: buttons
+
+            section "Output"
+                row
+                    slider drive
+                        label: "Drive"
+                        orientation: horizontal
+                        color: #2ecc71
+                        show_value: true
+
+                    slider output_gain
+                        label: "Level"
+                        orientation: horizontal
+                        color: #58d68d
+                        show_value: true
+
+        panel "Monitor"
+
+            spectrum_analyser
+                height: 150
+                fft_size: 2048
+                min_db: -90
+                max_db: 0
+                smoothing: 0.70
+                fill: true
+                color_scheme: #1e8449, #2ecc71
+                show_peaks: true
+                show_grid: true
+
+            waveform
+                height: 80
+                duration: 40ms
+                color: #2ecc71
+                fill: true
+                trigger: rising_edge
+
+            row
+                level_meter
+                    channels: 2
+                    peak_hold: true
+                    decay_ms: 2000
+
+                analog_gauge cutoff
+                    label: "Cutoff"
+                    style: needle
+                    segments: 12
+                    size: 90
+                    color: #2ecc71
+
+                row
+                    digit_display cutoff
+                        label: "Hz"
+                        digits: 5
+                        decimal: 0
+                        style: lcd
+
+                    digit_display resonance
+                        label: "Q"
+                        digits: 3
+                        decimal: 1
+                        style: lcd

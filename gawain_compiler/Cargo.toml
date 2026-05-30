@@ -1,0 +1,18 @@
+[package]
+name        = "gawain_compiler"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Gawain-Script parser, AST, and Rust code generator"
+
+[dependencies]
+nom         = { workspace = true }
+thiserror   = { workspace = true }
+gawain_core = { path = "../gawain_core" }
+
+[dev-dependencies]
+gawain_core = { path = "../gawain_core" }
+
+[[example]]
+name = "parse_plugins"
+path = "../examples/parse_plugins.rs"

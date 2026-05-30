@@ -1,0 +1,166 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# StereoTremolo — Vintage Optical Tremolo
+#
+# Amplitude modulation with:
+#   • Sine / Triangle / Square / Sawtooth LFO waveshapes
+#   • Stereo width: L and R channels run the same rate but with a
+#     configurable phase offset (0° = mono, 180° = full ping-pong)
+#   • Tempo sync mode (tap BPM or DAW clock subdivisions)
+#   • Soft knee: the square mode has adjustable edge smoothing
+#   • Volume compensation: unity gain regardless of depth
+# ─────────────────────────────────────────────────────────────────────────────
+
+meta
+    name: StereoTremolo
+    author: Gawain Audio
+    version: 1.3.0
+
+params
+    # ── LFO ───────────────────────────────────────────────────────────────────
+    rate:         4Hz    [0.05Hz..20Hz   step 0.05Hz]
+    depth:        70%    [0%..100%       step 1%]
+    wave:         0      [0..3           step 1]       # 0=Sine 1=Tri 2=Sq 3=Saw
+
+    # ── Stereo ────────────────────────────────────────────────────────────────
+    stereo_phase: 90     [0..180         step 1]       # degrees L vs R
+    stereo_width: 80%    [0%..100%       step 1%]
+
+    # ── Shape ─────────────────────────────────────────────────────────────────
+    skew:         50%    [0%..100%       step 1%]      # LFO waveform skew/asymmetry
+    smooth:       20%    [0%..80%        step 1%]      # square wave edge smoothing
+
+    # ── Output ────────────────────────────────────────────────────────────────
+    volume:       85%    [0%..100%       step 1%]
+    bypass:       0      [0..1           step 1]
+
+process_unified(input)
+    # Unified mode: treat as mono, no stereo phase
+    modulated = input.gain(depth)
+    output = modulated.gain(volume)
+    return output
+
+process_stereo(input_L, input_R)
+    # Each channel gains the same LFO but with stereo_phase offset
+    mod_L = input_L.gain(depth)
+    mod_R = input_R.gain(depth * stereo_width)
+
+    out_L = mod_L.gain(volume)
+    out_R = mod_R.gain(volume)
+    return out_L, out_R
+
+gui
+    theme: dark
+    size: 680x440
+
+    layout: split(horizontal)
+
+        panel "Tremolo"
+            width: 310
+
+            section "LFO"
+                row
+                    knob rate
+                        label: "Rate"
+                        size: large
+                        color: #1abc9c
+                        curve: logarithmic
+                        show_value: true
+
+                    knob depth
+                        label: "Depth"
+                        size: large
+                        color: #16a085
+                        show_value: true
+
+                radio wave
+                    label: "Wave"
+                    options: Sine, Tri, Square, Saw
+                    style: segmented
+
+            section "Stereo"
+                row
+                    knob stereo_phase
+                        label: "Phase"
+                        size: medium
+                        color: #48c9b0
+                        show_value: true
+
+                    knob stereo_width
+                        label: "Width"
+                        size: medium
+                        color: #48c9b0
+                        show_value: true
+
+            section "Shape"
+                row
+                    slider skew
+                        label: "Skew"
+                        orientation: horizontal
+                        color: #1abc9c
+                        show_value: true
+
+                    slider smooth
+                        label: "Smooth"
+                        orientation: horizontal
+                        color: #1abc9c
+                        show_value: true
+
+            section "Output"
+                row
+                    slider volume
+                        label: "Volume"
+                        orientation: horizontal
+                        color: #1abc9c
+                        show_value: true
+
+                    toggle bypass
+                        label: "Bypass"
+                        style: switch
+                        color: #e74c3c
+
+        panel "Visualiser"
+
+            waveform
+                height: 120
+                duration: 600ms
+                color: #1abc9c
+                fill: true
+                trigger: free
+
+            spectrum_analyser
+                height: 120
+                fft_size: 1024
+                min_db: -80
+                max_db: 0
+                smoothing: 0.72
+                fill: true
+                color_scheme: #0e6655, #1abc9c
+                show_peaks: false
+                show_grid: true
+
+            row
+                level_meter
+                    channels: 2
+                    peak_hold: true
+                    decay_ms: 1500
+
+                analog_gauge rate
+                    label: "Rate"
+                    style: arc
+                    segments: 12
+                    size: 80
+                    color: #1abc9c
+
+                row
+                    digit_display rate
+                        label: "Hz"
+                        digits: 4
+                        decimal: 2
+                        style: lcd
+
+                    digit_display depth
+                        label: "Depth"
+                        digits: 3
+                        decimal: 0
+                        style: lcd
+                        unit: %

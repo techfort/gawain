@@ -1,0 +1,14 @@
+[package]
+name        = "gawain_runner"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "CLI tool: process WAV files through Gawain-Script plugins"
+
+[[bin]]
+name = "gawain_runner"
+path = "src/main.rs"
+
+[dependencies]
+gawain_compiler = { path = "../gawain_compiler" }
+hound            = { workspace = true }

@@ -1,0 +1,16 @@
+[package]
+name        = "gawain_gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Decoupled GUI bridge for the Gawain audio framework"
+
+[dependencies]
+gawain_core     = { path = "../gawain_core" }
+gawain_compiler = { path = "../gawain_compiler" }
+serde           = { workspace = true, features = ["derive"] }
+serde_json      = { workspace = true }
+
+[features]
+default  = ["std"]
+std      = []

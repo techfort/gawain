@@ -1,0 +1,15 @@
+[package]
+name        = "gawain_macro"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Procedural macro (#[gawain_dsp]) for compile-time Gawain-Script compilation"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+gawain_compiler = { path = "../gawain_compiler" }
+proc-macro2 = { workspace = true }
+quote       = { workspace = true }
+syn         = { workspace = true }

@@ -1,0 +1,175 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# SpaceEcho — Vintage Tape Delay
+#
+# A warm, lo-fi tape delay inspired by the Roland RE-201.
+# Signal path:  pre-EQ → delay line → hi-cut → saturation → dry/wet mix
+# ─────────────────────────────────────────────────────────────────────────────
+
+meta
+    name: SpaceEcho
+    author: Gawain Audio
+    version: 1.0.0
+
+params
+    # ── Delay ─────────────────────────────────────────────────────────────────
+    delay_time:  350ms  [10ms..800ms  step 1ms]
+    feedback:    45%    [0%..95%      step 1%]
+
+    # ── Tape EQ (simulates the frequency response of aged tape) ───────────────
+    lo_cut:      120Hz  [20Hz..800Hz  step 10Hz]
+    hi_cut:      4500Hz [800Hz..18000Hz step 100Hz]
+
+    # ── Wow & Flutter (LFO modulates the delay time) ─────────────────────────
+    flutter_rate:  2Hz   [0.1Hz..12Hz  step 0.1Hz]
+    flutter_depth: 8%    [0%..40%      step 1%]
+
+    # ── Output ────────────────────────────────────────────────────────────────
+    saturation:  25%    [0%..100%     step 1%]
+    dry_wet:     50%    [0%..100%     step 1%]
+
+process_unified(input)
+    # Apply tape EQ to the input before the delay line
+    shaped = input.highpass(lo_cut)
+
+    # Core tape delay with feedback
+    delayed = shaped.delay(delay_time, feedback)
+
+    # High-cut on the delayed signal (tape loses highs each pass)
+    echoed = delayed.lowpass(hi_cut)
+
+    # Soft saturation on the wet signal
+    saturated = echoed.gain(saturation)
+
+    # Dry / wet mix
+    output = input.mix(saturated, dry_wet)
+    return output
+
+process_stereo(input_L, input_R)
+    # Independent tape EQ per channel
+    shaped_L = input_L.highpass(lo_cut)
+    shaped_R = input_R.highpass(lo_cut)
+
+    # Slightly offset delay times (stereo spread)
+    delayed_L = shaped_L.delay(delay_time, feedback)
+    delayed_R = shaped_R.delay(delay_time * 1.08, feedback)
+
+    # Tape hi-cut per channel
+    echoed_L = delayed_L.lowpass(hi_cut)
+    echoed_R = delayed_R.lowpass(hi_cut)
+
+    out_L = input_L.mix(echoed_L, dry_wet)
+    out_R = input_R.mix(echoed_R, dry_wet)
+    return out_L, out_R
+
+gui
+    theme: dark
+    size: 720x440
+
+    layout: split(horizontal)
+
+        panel "Delay"
+            width: 300
+
+            section "Tape Head"
+                row
+                    knob delay_time
+                        label: "Time"
+                        size: large
+                        color: #f5a623
+                        curve: linear
+                        show_value: true
+
+                    knob feedback
+                        label: "Feedback"
+                        size: large
+                        color: #e8944d
+                        curve: linear
+                        show_value: true
+
+            section "Tone"
+                row
+                    knob lo_cut
+                        label: "Lo Cut"
+                        size: medium
+                        color: #c4875a
+                        curve: logarithmic
+
+                    knob hi_cut
+                        label: "Hi Cut"
+                        size: medium
+                        color: #d4a574
+                        curve: logarithmic
+
+                    knob saturation
+                        label: "Sat"
+                        size: small
+                        color: #e8c49a
+
+            section "Wow & Flutter"
+                row
+                    slider flutter_rate
+                        label: "Rate"
+                        orientation: horizontal
+                        color: #f5a623
+                        curve: logarithmic
+                        show_value: true
+
+                    slider flutter_depth
+                        label: "Depth"
+                        orientation: horizontal
+                        color: #f5a623
+                        show_value: true
+
+            section "Mix"
+                row
+                    slider dry_wet
+                        label: "Dry / Wet"
+                        orientation: horizontal
+                        color: #f0c060
+                        show_value: true
+
+                    digit_display delay_time
+                        label: "ms"
+                        digits: 4
+                        decimal: 0
+                        style: led
+
+        panel "Analysis"
+
+            spectrum_analyser
+                height: 160
+                fft_size: 2048
+                min_db: -80
+                max_db: 0
+                smoothing: 0.82
+                fill: true
+                color_scheme: fire
+                show_peaks: true
+                show_grid: true
+
+            waveform
+                height: 90
+                duration: 100ms
+                color: #f5a623
+                fill: false
+                trigger: rising_edge
+
+            row
+                level_meter
+                    channels: 2
+                    peak_hold: true
+                    decay_ms: 1800
+
+                analog_gauge feedback
+                    label: "Echo"
+                    style: arc
+                    segments: 10
+                    size: 70
+                    color: #f5a623
+
+                digit_display hi_cut
+                    label: "Tape EQ"
+                    digits: 5
+                    decimal: 0
+                    style: led
+                    unit: Hz

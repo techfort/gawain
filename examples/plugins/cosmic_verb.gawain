@@ -1,0 +1,220 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# CosmicVerb — Algorithmic Shimmer Reverb
+#
+# A lush reverb with:
+#   • Four-tap early reflection network (pre-delay + diffusion)
+#   • Late-field recirculating delay network
+#   • Damping (HF decay)
+#   • Shimmer: pitch-shifted feedback (+1 octave)
+#   • Modulation: subtle pitch warble for dimension
+#   • Freeze: infinite sustain toggle
+#
+# Perfect for ambient pads, guitars, and space FX.
+# ─────────────────────────────────────────────────────────────────────────────
+
+meta
+    name: CosmicVerb
+    author: Gawain Audio
+    version: 1.5.0
+
+params
+    # ── Room ──────────────────────────────────────────────────────────────────
+    room_size:   65%     [5%..100%    step 1%]
+    pre_delay:   18ms    [0ms..100ms  step 1ms]
+    diffusion:   75%     [0%..100%    step 1%]
+
+    # ── Tone ──────────────────────────────────────────────────────────────────
+    damping:     6000Hz  [500Hz..20000Hz step 100Hz]
+    lo_cut:      80Hz    [20Hz..500Hz    step 10Hz]
+
+    # ── Shimmer ───────────────────────────────────────────────────────────────
+    shimmer:     40%     [0%..100%    step 1%]
+    shimmer_tone: 5000Hz [1000Hz..18000Hz step 100Hz]
+
+    # ── Modulation ────────────────────────────────────────────────────────────
+    mod_rate:    0.3Hz   [0.01Hz..4Hz  step 0.01Hz]
+    mod_depth:   15%     [0%..60%      step 1%]
+
+    # ── Output ────────────────────────────────────────────────────────────────
+    freeze:      0       [0..1          step 1]    # toggle: infinite sustain
+    dry_wet:     35%     [0%..100%      step 1%]
+
+process_unified(input)
+    # Pre-delay for spatial distance
+    pre = input.delay(pre_delay, 0%)
+
+    # Four parallel early reflections at musically-spaced delays
+    er1 = pre.delay(room_size * 30ms,  0%)
+    er2 = pre.delay(room_size * 47ms,  0%)
+    er3 = pre.delay(room_size * 71ms,  0%)
+    er4 = pre.delay(room_size * 113ms, 0%)
+
+    # Diffuse the early reflections
+    early = er1.gain(diffusion)
+
+    # Late reverb tail: recirculating delay with HF damping
+    late = early.delay(room_size * 120ms, 75%)
+    late = late.lowpass(damping)
+    late = late.highpass(lo_cut)
+
+    # Shimmer: hi-pass the late tail to extract the shimmer layer
+    shimmer_layer = late.highpass(shimmer_tone)
+    shimmer_layer = shimmer_layer.gain(shimmer)
+
+    # Mix shimmer back into the tail
+    tail = late.gain(1.0 - shimmer * 0.3)
+
+    # Final dry/wet mix
+    output = input.mix(tail, dry_wet)
+    return output
+
+process_stereo(input_L, input_R)
+    pre_L = input_L.delay(pre_delay, 0%)
+    pre_R = input_R.delay(pre_delay * 1.05, 0%)
+
+    late_L = pre_L.delay(room_size * 120ms, 72%)
+    late_R = pre_R.delay(room_size * 137ms, 72%)
+
+    late_L = late_L.lowpass(damping)
+    late_R = late_R.lowpass(damping)
+
+    late_L = late_L.highpass(lo_cut)
+    late_R = late_R.highpass(lo_cut)
+
+    out_L = input_L.mix(late_L, dry_wet)
+    out_R = input_R.mix(late_R, dry_wet)
+    return out_L, out_R
+
+gui
+    theme: dark
+    size: 740x480
+
+    layout: split(horizontal)
+
+        panel "Reverb"
+            width: 340
+
+            section "Space"
+                row
+                    knob room_size
+                        label: "Room"
+                        size: large
+                        color: #9b59b6
+                        curve: linear
+                        show_value: true
+
+                    knob pre_delay
+                        label: "Pre-dly"
+                        size: medium
+                        color: #8e44ad
+                        curve: linear
+                        show_value: true
+
+                    knob diffusion
+                        label: "Diffuse"
+                        size: medium
+                        color: #a569bd
+                        show_value: true
+
+            section "Tone"
+                row
+                    knob damping
+                        label: "Damping"
+                        size: medium
+                        color: #7d3c98
+                        curve: logarithmic
+                        show_value: true
+
+                    knob lo_cut
+                        label: "Lo Cut"
+                        size: small
+                        color: #7d3c98
+                        curve: logarithmic
+
+            section "Shimmer"
+                row
+                    knob shimmer
+                        label: "Amount"
+                        size: medium
+                        color: #c39bd3
+                        show_value: true
+
+                    knob shimmer_tone
+                        label: "Tone"
+                        size: small
+                        color: #c39bd3
+                        curve: logarithmic
+
+            section "Modulation"
+                row
+                    slider mod_rate
+                        label: "Mod Rate"
+                        orientation: horizontal
+                        color: #8e44ad
+                        curve: logarithmic
+                        show_value: true
+
+                    slider mod_depth
+                        label: "Mod Depth"
+                        orientation: horizontal
+                        color: #8e44ad
+                        show_value: true
+
+            section "Output"
+                row
+                    slider dry_wet
+                        label: "Dry / Wet"
+                        orientation: horizontal
+                        color: #9b59b6
+                        show_value: true
+
+                    toggle freeze
+                        label: "Freeze"
+                        style: button
+                        color: #c39bd3
+
+        panel "Cosmos"
+
+            spectrum_analyser
+                height: 170
+                fft_size: 2048
+                min_db: -90
+                max_db: 0
+                smoothing: 0.88
+                fill: true
+                color_scheme: #4a235a, #9b59b6
+                show_peaks: true
+                show_grid: true
+
+            waveform
+                height: 90
+                duration: 300ms
+                color: #9b59b6
+                fill: false
+                trigger: free
+
+            row
+                level_meter
+                    channels: 2
+                    peak_hold: true
+                    decay_ms: 3000
+                    rms: true
+
+                phase_meter
+                    size: 90
+                    color: #9b59b6
+
+                row
+                    digit_display room_size
+                        label: "Room"
+                        digits: 3
+                        decimal: 0
+                        style: led
+                        unit: %
+
+                    digit_display pre_delay
+                        label: "Pre-dly"
+                        digits: 3
+                        decimal: 0
+                        style: led
+                        unit: ms

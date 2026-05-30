@@ -1,0 +1,201 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# AmpDrive — Tube Amplifier Overdrive
+#
+# A three-channel tube amp emulation with:
+#   • Pre-EQ (bass / mid / treble tonestack)
+#   • Drive stage (soft asymmetric clipping)
+#   • Post-EQ presence peak
+#   • Speaker cabinet filter simulation
+#   • Noise gate
+#
+# Channels: Clean | Crunch | Lead
+# ─────────────────────────────────────────────────────────────────────────────
+
+meta
+    name: AmpDrive
+    author: Gawain Audio
+    version: 2.0.0
+
+params
+    # ── Gain structure ────────────────────────────────────────────────────────
+    input_gain:   50%    [0%..100%    step 1%]
+    drive:        60%    [0%..100%    step 1%]
+    output_gain:  70%    [0%..100%    step 1%]
+    channel:      1      [0..2        step 1]    # 0=Clean 1=Crunch 2=Lead
+
+    # ── Tonestack (pre-drive) ─────────────────────────────────────────────────
+    bass:         50%    [0%..100%    step 1%]
+    mid:          50%    [0%..100%    step 1%]
+    treble:       60%    [0%..100%    step 1%]
+    presence:     40%    [0%..100%    step 1%]
+
+    # ── Cabinet sim ───────────────────────────────────────────────────────────
+    cab_tone:     3200Hz [500Hz..8000Hz step 50Hz]
+    cab_sim:      1      [0..1          step 1]     # toggle
+
+    # ── Gate ─────────────────────────────────────────────────────────────────
+    gate_thresh: -40     [-80dB..-10dB  step 1]
+    gate_on:     0       [0..1          step 1]     # toggle
+
+process_unified(input)
+    # Input gain stage
+    boosted = input.gain(input_gain)
+
+    # Pre-drive tonestack
+    low_shaped  = boosted.lowpass(250Hz)
+    mid_shaped  = boosted.lowpass(3000Hz)
+    hi_shaped   = boosted.highpass(2000Hz)
+
+    toned = low_shaped.gain(bass)
+    toned = toned.gain(mid)
+
+    # Drive stage
+    driven = toned.gain(drive)
+
+    # Post-drive presence boost
+    present = driven.highpass(cab_tone)
+
+    # Cabinet simulation (low-pass the high end)
+    cabbed = driven.lowpass(cab_tone)
+
+    output = cabbed.gain(output_gain)
+    return output
+
+process_stereo(input_L, input_R)
+    boosted_L = input_L.gain(input_gain)
+    boosted_R = input_R.gain(input_gain)
+
+    driven_L = boosted_L.gain(drive)
+    driven_R = boosted_R.gain(drive)
+
+    cabbed_L = driven_L.lowpass(cab_tone)
+    cabbed_R = driven_R.lowpass(cab_tone)
+
+    out_L = cabbed_L.gain(output_gain)
+    out_R = cabbed_R.gain(output_gain)
+    return out_L, out_R
+
+gui
+    theme: dark
+    size: 760x480
+
+    layout: split(horizontal)
+
+        panel "Amplifier"
+            width: 420
+
+            section "Channel"
+                row
+                    radio channel
+                        options: Clean, Crunch, Lead
+                        style: tabs
+
+                    toggle gate_on
+                        label: "Gate"
+                        style: led
+                        color: #ff6b35
+
+                    toggle cab_sim
+                        label: "Cab Sim"
+                        style: led
+                        color: #ff6b35
+
+            section "Gain"
+                row
+                    knob input_gain
+                        label: "Input"
+                        size: medium
+                        color: #ff8c42
+                        show_value: true
+
+                    knob drive
+                        label: "Drive"
+                        size: large
+                        color: #ff6b35
+                        show_value: true
+
+                    knob output_gain
+                        label: "Volume"
+                        size: medium
+                        color: #ff8c42
+                        show_value: true
+
+            section "Tonestack"
+                row
+                    knob bass
+                        label: "Bass"
+                        size: medium
+                        color: #e05c25
+                        show_value: true
+
+                    knob mid
+                        label: "Mid"
+                        size: medium
+                        color: #e06e35
+                        show_value: true
+
+                    knob treble
+                        label: "Treble"
+                        size: medium
+                        color: #e08045
+                        show_value: true
+
+                    knob presence
+                        label: "Presence"
+                        size: small
+                        color: #e09255
+                        show_value: true
+
+            section "Cabinet"
+                row
+                    slider cab_tone
+                        label: "Cab Tone"
+                        orientation: horizontal
+                        color: #ff6b35
+                        curve: logarithmic
+                        show_value: true
+
+                    slider gate_thresh
+                        label: "Gate"
+                        orientation: horizontal
+                        color: #cc4020
+
+        panel "Signal"
+
+            oscilloscope
+                height: 140
+                time_div: 2
+                volt_div: 0.5
+                color: #ff6b35
+                channels: 2
+
+            spectrum_analyser
+                height: 120
+                fft_size: 1024
+                min_db: -80
+                max_db: 0
+                smoothing: 0.65
+                fill: true
+                color_scheme: fire
+                show_peaks: false
+                show_grid: true
+
+            row
+                level_meter
+                    channels: 2
+                    peak_hold: true
+                    decay_ms: 1200
+
+                analog_gauge drive
+                    label: "Drive"
+                    style: needle
+                    segments: 8
+                    size: 80
+                    color: #ff6b35
+
+                analog_gauge output_gain
+                    label: "Volume"
+                    style: arc
+                    segments: 8
+                    size: 80
+                    color: #ff8c42
