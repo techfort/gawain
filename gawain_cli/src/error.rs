@@ -22,4 +22,10 @@ pub enum CliError {
 
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+
+    #[error("WAV error: {0}")]
+    Wav(#[from] hound::Error),
+
+    #[error("{0}")]
+    Other(String),
 }

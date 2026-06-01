@@ -18,7 +18,20 @@
       "Bash(nm -D dist/x86_64-unknown-linux-gnu/space_echo.so)",
       "Bash(mise --version)",
       "Bash(mise tasks *)",
-      "Bash(mise trust *)"
+      "Bash(mise trust *)",
+      "Bash(ls ~/.cargo/bin/gawain 2>/dev/null && echo \"binary exists\" || echo \"binary NOT found\")",
+      "Read(//home/joe/.cargo/bin/**)",
+      "Bash(grep -n \"cargo\\\\|\\\\.cargo\" ~/.bashrc ~/.zshrc ~/.profile ~/.bash_profile 2>/dev/null | head -30)",
+      "Read(//home/joe/**)",
+      "Bash(echo '. \"$HOME/.cargo/env\"' >> ~/.zshrc)",
+      "Bash(zsh -c '. \"$HOME/.cargo/env\" && which gawain && gawain --version')",
+      "Bash(/home/joe/10h/gawain/target/debug/gawain run *)",
+      "Bash(cargo metadata *)",
+      "Bash(python3 -c \"import json,sys; pkgs=json.load\\(sys.stdin\\)['packages']; [print\\(p['name'], p['version']\\) for p in pkgs if p['name']=='tungstenite']\")",
+      "Bash(cargo doc *)"
+    ],
+    "additionalDirectories": [
+      "/home/joe"
     ]
   }
 }

@@ -34,6 +34,11 @@ pub struct BundleConfig {
     pub max_delay_samples: usize,
     #[serde(default = "default_true")]
     pub serde:             bool,
+    /// Path to a .gawain file whose `gui` block defines the plugin's GUI layout.
+    /// For GawainScript plugins this is normally `plugin.gawain` (the entry file).
+    /// For Rust plugins a separate `gui.gawain` file carries only the gui block.
+    #[serde(default)]
+    pub gui:               Option<String>,
 }
 
 impl Default for BundleConfig {
@@ -43,6 +48,7 @@ impl Default for BundleConfig {
             block_size:        default_block_size(),
             max_delay_samples: default_max_delay(),
             serde:             true,
+            gui:               None,
         }
     }
 }

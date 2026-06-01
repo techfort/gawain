@@ -41,7 +41,14 @@ By default this scaffolds a **GawainScript** plugin — a text-based DSP languag
 gawain init --rust my-plugin
 ```
 
-See [Which type should I use?](#which-type-should-i-use) below.
+Either type can include a GUI scaffold:
+
+```bash
+gawain init --gui my-plugin           # GawainScript + GUI
+gawain init --rust --gui my-plugin    # Rust + GUI
+```
+
+See [Which type should I use?](#which-type-should-i-use) and [Adding a GUI](#adding-a-gui) below.
 
 ---
 
@@ -193,6 +200,70 @@ realfft      = "3"
 
 ---
 
+## Adding a GUI
+
+Pass `--gui` to `gawain init` to include a GUI scaffold alongside your DSP code.
+
+### GawainScript + GUI
+
+The `gui` block is added at the bottom of `plugin.gawain`. It defines the control layout using the same DSL as the DSP code — no separate file needed.
+
+```
+gui
+    theme: dark
+    size: 560x320
+
+    layout: split(horizontal)
+
+        panel "Controls"
+            width: 200
+            knob delay_time
+                label: "Delay"
+                color: #4ecdc4
+                curve: linear
+                show_value: true
+            ...
+
+        panel "Monitor"
+            spectrum_analyser
+                fft_size: 1024
+                min_db: -80
+                max_db: 0
+                color_scheme: fire
+```
+
+The `gawain.toml` is updated automatically with `gui = "plugin.gawain"` so the bundler knows where to read the layout from.
+
+For a full reference of every widget and layout option see [GUI Reference](gui-reference.md).
+
+### Rust + GUI
+
+A separate `gui.gawain` file is added alongside your `src/lib.rs`. It contains a `meta` + `params` + `gui` block. The `params` section must mirror your `#[param]` fields so the layout has access to the correct ranges and labels.
+
+```
+my-plugin/
+├── gawain.toml       ← gui = "gui.gawain" added automatically
+├── Cargo.toml        ← gawain_gui dependency added
+├── gui.gawain        ← GUI layout (edit this to customise controls)
+└── src/
+    └── lib.rs        ← DSP code with #[gawain_plugin]
+```
+
+Keep `gui.gawain` in sync with `src/lib.rs` — if you rename or add a `#[param]` field, update the `params` block in `gui.gawain` to match.
+
+### Developing the GUI
+
+The GUI is a React app that connects to the plugin over WebSocket. During development, run the dev server from the Gawain workspace:
+
+```bash
+cd /path/to/gawain/gawain_ui
+npm run dev    # → http://localhost:5173
+```
+
+The app reads the `GuiSchema` from the plugin bridge on connect and renders your layout automatically. Hot-reload is supported — edit the `gui` block and rebundle to see changes.
+
+---
+
 ## Which type should I use?
 
 | | GawainScript | Native Rust |
@@ -246,14 +317,65 @@ GAWAIN_SDK_PATH=/path/to/gawain/workspace gawain bundle
 
 ---
 
+## Dev mode (audio-only)
+
+Test your plugin without bundling, from inside the plugin directory:
+
+```bash
+gawain run                        # process dry.wav → out.wav
+gawain run --param feedback=60    # override a parameter
+gawain run --list-params          # list parameters and exit
+gawain run --input other.wav --output result.wav
+```
+
+For GawainScript plugins this runs through the interpreter — no Rust compilation. For Rust plugins it does a fast debug build (`cargo build`, no LTO).
+
+The generated `run.sh` / `run.ps1` scripts wrap this with sensible defaults.
+
+## Dev mode (GUI)
+
+Stream processed audio to a browser in real time and adjust parameters with live controls:
+
+```bash
+gawain dev                        # opens http://localhost:7373, streams to WS :7374
+gawain dev --input other.wav      # use a different source file
+gawain dev --http-port 8080 --ws-port 8081
+```
+
+Or via the scaffold scripts:
+
+```bash
+./run.sh gui       # Linux / macOS
+.\run.ps1 -gui     # Windows
+```
+
+The dev UI is a self-contained HTML page served at `http://localhost:7373`. It renders a slider for each plugin parameter and plays the looped audio through the browser's Web Audio API — no native audio driver needed.
+
+**Adjusting parameters:** move a slider and the change is applied to the DSP on the next audio block (~46 ms).
+
+**Custom UI:** the page at `:7373` is a starting point. You can replace it entirely — any HTML page that connects to `ws://localhost:7374` gets the same protocol:
+
+| Direction | Format | Payload |
+|---|---|---|
+| Server → browser | JSON text | `{"type":"schema","plugin":"…","params":[{"id":"…","label":"…","unit":"…","min":…,"max":…,"default":…,"value":…}]}` |
+| Server → browser | Binary frame | Raw mono `float32` LE samples at 44 100 Hz, 2048 samples per frame |
+| Browser → server | JSON text | `{"type":"param_change","id":"…","value":…}` — value in the same units as the schema |
+
 ## Command reference
 
 ```
-gawain init <name>             Scaffold a new GawainScript plugin
-gawain init --rust <name>      Scaffold a new native Rust plugin
-gawain bundle                  Build the plugin in the current directory
-gawain bundle --target <triple>  Cross-compile to a specific target
-gawain install                 (Re)deploy the SDK to ~/.gawain/sdk/
-gawain --help                  Show help
-gawain <subcommand> --help     Show help for a specific subcommand
+gawain init <name>                  Scaffold a new GawainScript plugin
+gawain init --rust <name>           Scaffold a new native Rust plugin
+gawain init --gui <name>            GawainScript plugin with GUI scaffold
+gawain init --rust --gui <name>     Native Rust plugin with GUI scaffold
+gawain run                          Audio-only dev test (no bundle required)
+gawain run --list-params            List plugin parameters
+gawain dev                          GUI dev mode — browser + real-time audio
+gawain dev --http-port N            Override HTTP port (default 7373)
+gawain dev --ws-port N              Override WS port (default 7374)
+gawain bundle                       Build the plugin in the current directory
+gawain bundle --target <triple>     Cross-compile to a specific target
+gawain install                      (Re)deploy the SDK to ~/.gawain/sdk/
+gawain --help                       Show help
+gawain <subcommand> --help          Show help for a specific subcommand
 ```
