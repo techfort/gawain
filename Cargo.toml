@@ -5,6 +5,7 @@ members = [
     "gawain_macro",
     "gawain_gui",
     "gawain_runner",
+    "gawain_cli",
 ]
 resolver = "2"
 

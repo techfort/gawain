@@ -75,7 +75,8 @@ It ships a text-based language — **Gawain-Script** — that lets audio enginee
 
 | Document | Contents |
 |---|---|
-| [Getting Started](getting-started.md) | Install, write your first plugin, run it |
+| [CLI & SDK](cli.md) | Install the toolchain, create and build plugins from any directory |
+| [Getting Started](getting-started.md) | Workspace-level guide — parse, codegen, use the macro directly |
 | [Gawain-Script Reference](gawain-script.md) | Full language syntax — params, process blocks, operators, units |
 | [DSP Primitives](dsp-primitives.md) | Every built-in DSP operation with worked examples |
 | [GUI Reference](gui-reference.md) | GUI DSL — all widgets, layout system, theming |

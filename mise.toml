@@ -1,0 +1,45 @@
+[tools]
+rust = "stable"
+
+[tasks.build]
+description = "Build the entire workspace"
+run = "cargo build --workspace"
+
+[tasks.build-release]
+description = "Build the entire workspace in release mode"
+run = "cargo build --workspace --release"
+
+[tasks.test]
+description = "Run all workspace tests"
+run = "cargo test --workspace"
+
+[tasks.check]
+description = "Run cargo check across the workspace"
+run = "cargo check --workspace"
+
+[tasks.clippy]
+description = "Run clippy lints across the workspace"
+run = "cargo clippy --workspace -- -D warnings"
+
+[tasks.install]
+description = "Install the gawain CLI globally and deploy the SDK to ~/.gawain/sdk/"
+run = """
+cargo install --path gawain_cli --locked
+gawain install
+"""
+
+[tasks.install-cli]
+description = "Install only the gawain CLI binary (no SDK)"
+run = "cargo install --path gawain_cli --locked"
+
+[tasks.install-sdk]
+description = "Deploy gawain_core SDK to ~/.gawain/sdk/ (requires gawain CLI on PATH)"
+run = "gawain install"
+
+[tasks.run-example]
+description = "Run the interactive example runner (builds gawain_runner first)"
+run = "bash scripts/run_example.sh"
+
+[tasks.clean]
+description = "Remove all build artifacts"
+run = "cargo clean"

@@ -17,6 +17,7 @@
 //! `gawain_lint` static analysis pass (forthcoming).
 
 pub mod context;
+pub mod param;
 pub mod primitives;
 pub mod signal;
 pub mod spsc;
@@ -25,9 +26,10 @@ pub mod types;
 
 // Flat re-exports for convenience.
 pub use context::ProcessContext;
+pub use param::{CurveKind, Param, ParamMeta, ParamUnit};
 pub use primitives::{BiquadFilter, DelayLine, FilterType, Oscillator, StereoDelayLine};
 pub use signal::{SignalStream, StereoStream};
-pub use traits::{AudioProcessor, GawainNode, ParamUpdate, StereoProcessor};
+pub use traits::{AudioProcessor, GawainNode, GawainPlugin, ParamUpdate, StereoProcessor};
 pub use types::{
     AudioUnit, Decibels, Duration, Frequency, Percentage, Sample, SampleRate, WaveType,
 };

@@ -8,7 +8,17 @@
       "Bash(cargo test *)",
       "Bash(cargo check *)",
       "Bash(cargo build *)",
-      "Bash(python3 -)"
+      "Bash(python3 -)",
+      "Bash(cd /tmp && cargo run --manifest-path /home/joe/10h/gawain/gawain_cli/Cargo.toml --bin gawain -- init my_delay 2>&1 && ls my_delay/ && cat my_delay/gawain.toml)",
+      "Read(//tmp/**)",
+      "Bash(nm -D /tmp/my_delay/dist/x86_64-unknown-linux-gnu/my_delay.so)",
+      "Bash(cp /home/joe/10h/gawain/examples/plugins/space_echo.gawain .)",
+      "Bash(sed -i 's/^name.*=.*/name    = \"SpaceEcho\"/' gawain.toml)",
+      "Bash(sed -i 's/^entry.*=.*/entry   = \"space_echo.gawain\"/' gawain.toml)",
+      "Bash(nm -D dist/x86_64-unknown-linux-gnu/space_echo.so)",
+      "Bash(mise --version)",
+      "Bash(mise tasks *)",
+      "Bash(mise trust *)"
     ]
   }
 }

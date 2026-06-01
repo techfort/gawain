@@ -1,0 +1,17 @@
+[package]
+name        = "gawain_cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "CLI toolchain for Gawain plugin development"
+
+[[bin]]
+name = "gawain"
+path = "src/main.rs"
+
+[dependencies]
+gawain_compiler = { path = "../gawain_compiler" }
+clap            = { version = "4", features = ["derive"] }
+serde           = { workspace = true }
+toml            = "0.8"
+thiserror.workspace = true

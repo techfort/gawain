@@ -1,4 +1,4 @@
-use crate::{context::ProcessContext, signal::SignalStream};
+use crate::{context::ProcessContext, param::ParamMeta, signal::SignalStream};
 
 /// Core real-time-safe trait for mono/unified DSP processors.
 ///
@@ -69,4 +69,37 @@ pub trait GawainNode<const N: usize>: AudioProcessor<N> {
 pub struct ParamUpdate {
     pub param_id: u32,
     pub value:    f32,
+}
+
+// ── GawainPlugin ─────────────────────────────────────────────────────────────
+
+/// Unified plugin trait for both GawainScript-compiled and native Rust plugins.
+///
+/// Implementors must also implement `AudioProcessor<N>`. The supertrait bound
+/// on `AudioProcessor` enforces the real-time safety contract.
+///
+/// All `where Self: Sized` methods are excluded from `dyn GawainPlugin`
+/// trait objects but are available for monomorphic use (C ABI wrapper,
+/// `gawain bundle` host integration).
+pub trait GawainPlugin<const N: usize>: AudioProcessor<N> + Send {
+    /// Plugin name as it appears in the host and GUI.
+    fn name() -> &'static str where Self: Sized;
+
+    /// Semantic version (major, minor, patch).
+    fn version() -> (u16, u16, u16) where Self: Sized;
+
+    /// Ordered list of metadata for every `pub Param` field.
+    /// Called once at plugin load time to build the GUI schema.
+    fn param_defs() -> &'static [&'static ParamMeta] where Self: Sized;
+
+    /// Read a parameter value by its id string. Returns `None` if not found.
+    fn get_param(&self, id: &str) -> Option<f32>;
+
+    /// Write a parameter value by id string. Returns `true` if set, `false` if
+    /// the id was not found.
+    fn set_param(&mut self, id: &str, value: f32) -> bool;
+
+    /// Construct a new plugin instance with default parameters at the given
+    /// sample rate. Heap allocation is permitted here (not on the audio thread).
+    fn create(sample_rate: f32) -> Self where Self: Sized;
 }

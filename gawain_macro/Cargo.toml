@@ -13,3 +13,6 @@ gawain_compiler = { path = "../gawain_compiler" }
 proc-macro2 = { workspace = true }
 quote       = { workspace = true }
 syn         = { workspace = true }
+
+[dev-dependencies]
+gawain_core = { path = "../gawain_core", features = ["std"] }

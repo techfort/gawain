@@ -88,6 +88,11 @@ impl BiquadFilter {
     }
 }
 
+impl Default for BiquadFilter {
+    #[inline]
+    fn default() -> Self { Self::identity() }
+}
+
 pub const BUTTERWORTH_Q: f32 = 0.707_106_77; // 1/√2
 
 /// Compute raw (un-normalized) biquad coefficients using the Audio EQ Cookbook
