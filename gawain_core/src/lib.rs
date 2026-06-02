@@ -27,7 +27,7 @@ pub mod types;
 // Flat re-exports for convenience.
 pub use context::ProcessContext;
 pub use param::{CurveKind, Param, ParamMeta, ParamUnit};
-pub use primitives::{BiquadFilter, DelayLine, FilterType, Oscillator, StereoDelayLine};
+pub use primitives::{BiquadFilter, DelayLine, FilterType, Oscillator, ShapeKind, StereoDelayLine, Waveshaper};
 pub use signal::{SignalStream, StereoStream};
 pub use traits::{AudioProcessor, GawainNode, GawainPlugin, ParamUpdate, StereoProcessor};
 pub use types::{

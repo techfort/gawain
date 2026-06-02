@@ -4,7 +4,7 @@
 /// end-to-end pipeline proof in gawain_compiler/tests/pipeline_proof.rs.
 use gawain_core::{
     BiquadFilter, DelayLine, Duration, FilterType, Frequency, Oscillator, Percentage,
-    SignalStream, WaveType,
+    SignalStream, WaveType, Waveshaper, ShapeKind
 };
 
 const SR: f32      = 44_100.0;
@@ -591,5 +591,23 @@ fn chain_impulse_echo_appears_at_correct_delay() {
     assert!(
         echo_region > gap_region,
         "Echo energy around sample {delay_samp} ({echo_region:.4}) should exceed gap ({gap_region:.4})"
+    );
+}
+
+#[test]
+fn chain_with_wavefolder_distorts_signal_as_expected() {
+    let mut osc = Oscillator::new(WaveType::Sine, Frequency::new(440.0), SR);
+    let mut buf: SignalStream<BLOCK> = SignalStream::silence();
+    osc.fill(&mut buf);
+
+    let shaper = Waveshaper { shape_kind: ShapeKind::Wavefolder };
+    for s in buf.as_mut_slice() {
+        *s = shaper.process_sample(*s);
+    }
+
+    let peak = buf.peak();
+    assert!(
+        peak > 0.9 && peak < 1.0,
+        "Wavefolder should fold peaks back below 1.0, got {peak}"
     );
 }
