@@ -182,45 +182,25 @@ pub struct StereoBlock {
 
 // ── Well-known DSP calls used by codegen ─────────────────────────────────────
 
-/// Identifies a well-known Gawain DSP primitive from an `Expr::MethodCall`.
+/// Classifies an `Expr::MethodCall` as either a registry-known DSP primitive
+/// or an unrecognised method.  Codegen and the interpreter dispatch through
+/// the [`crate::registry`] directly; this enum is used by higher-level tooling
+/// (linting, documentation generation) that needs to distinguish the two cases
+/// without pulling in all of the codegen machinery.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DspCall {
-    Lowpass  { cutoff: Expr },
-    Highpass { cutoff: Expr },
-    Delay    { time: Expr, feedback: Expr },
-    Gain     { amount: Expr },
-    Mix      { wet: Expr, dry: Expr },
-    Unknown  { method: String, args: Vec<Expr> },
+    /// A primitive registered in [`crate::registry`].
+    Known   { name: String, args: Vec<Expr> },
+    /// A method call not present in the registry.
+    Unknown { method: String, args: Vec<Expr> },
 }
 
 impl DspCall {
     pub fn from_method(method: &str, args: Vec<Expr>) -> Self {
-        match method {
-            "lowpass"  => {
-                let cutoff = args.into_iter().next().unwrap_or(Expr::Literal(1000.0));
-                Self::Lowpass { cutoff }
-            }
-            "highpass" => {
-                let cutoff = args.into_iter().next().unwrap_or(Expr::Literal(500.0));
-                Self::Highpass { cutoff }
-            }
-            "delay"    => {
-                let mut it = args.into_iter();
-                let time     = it.next().unwrap_or(Expr::Literal(500.0));
-                let feedback = it.next().unwrap_or(Expr::Literal(0.5));
-                Self::Delay { time, feedback }
-            }
-            "gain"     => {
-                let amount = args.into_iter().next().unwrap_or(Expr::Literal(1.0));
-                Self::Gain { amount }
-            }
-            "mix"      => {
-                let mut it = args.into_iter();
-                let wet = it.next().unwrap_or(Expr::Literal(0.5));
-                let dry = it.next().unwrap_or(Expr::Literal(0.5));
-                Self::Mix { wet, dry }
-            }
-            _ => Self::Unknown { method: method.to_owned(), args },
+        if crate::registry::is_known(method) || method == "mix" {
+            Self::Known { name: method.to_owned(), args }
+        } else {
+            Self::Unknown { method: method.to_owned(), args }
         }
     }
 }

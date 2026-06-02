@@ -217,8 +217,8 @@ fn codegen_emits_delay_state_field() {
 fn codegen_emits_filter_state_field() {
     let code = generated();
     assert!(
-        code.contains("_filter_0"),
-        "Filter state field (_filter_0) must appear in generated code"
+        code.contains("_lowpass_0"),
+        "Filter state field (_lowpass_0) must appear in generated code"
     );
     assert!(
         code.contains("BiquadFilter"),
@@ -268,11 +268,11 @@ fn codegen_process_body_references_delay_before_filter() {
 
     // Find positions of the delay and filter invocations inside `process`.
     let delay_pos  = code.find("_delay_0").expect("_delay_0 not found");
-    let filter_pos = code.find("_filter_0").expect("_filter_0 not found");
+    let filter_pos = code.find("_lowpass_0").expect("_lowpass_0 not found");
 
     assert!(
         delay_pos < filter_pos,
-        "_delay_0 should appear before _filter_0 in the process body \
+        "_delay_0 should appear before _lowpass_0 in the process body \
          (delay → filter order matches script)"
     );
 }

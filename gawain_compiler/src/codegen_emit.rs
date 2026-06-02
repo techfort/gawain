@@ -1,6 +1,8 @@
 // Statement emission for codegen
+use std::collections::HashMap;
 use crate::ast::{Stmt, Expr, BinOp};
 use crate::error::{GawainError, Result};
+use crate::registry;
 use std::fmt::Write;
 
 /// Emit a sequence of DSL statements as Rust code.
@@ -10,27 +12,23 @@ use std::fmt::Write;
 /// `&mut SignalStream` parameter by name (e.g. `["stream"]` for mono,
 /// `["left", "right"]` for stereo).
 pub fn emit_stmts(
-    out: &mut String,
-    stmts: &[Stmt],
-    state: &str,
+    out:            &mut String,
+    stmts:          &[Stmt],
+    state:          &str,
     stream_outputs: &[&str],
-    param_names: &[String],
+    param_names:    &[String],
 ) -> Result<()> {
-    let mut delay_idx  = 0usize;
-    let mut filter_idx = 0usize;
+    let mut prim_counts: HashMap<&'static str, usize> = HashMap::new();
 
     for stmt in stmts {
         match stmt {
             Stmt::Assign { target, value } => {
-                let (rhs, di, fi) = emit_expr(value, state, delay_idx, filter_idx, param_names)?;
-                delay_idx  = di;
-                filter_idx = fi;
+                let rhs = emit_expr(value, state, &mut prim_counts, param_names)?;
                 writeln!(out, "        let {target} = {rhs};")
                     .map_err(|e| GawainError::Codegen(e.to_string()))?;
             }
 
             Stmt::Return(exprs) => {
-                // Write each returned variable back into the corresponding output stream.
                 for (i, expr) in exprs.iter().enumerate() {
                     if let Expr::Ident(ref var) = expr {
                         if let Some(&out_name) = stream_outputs.get(i) {
@@ -42,9 +40,7 @@ pub fn emit_stmts(
             }
 
             Stmt::Expr(e) => {
-                let (rhs, di, fi) = emit_expr(e, state, delay_idx, filter_idx, param_names)?;
-                delay_idx  = di;
-                filter_idx = fi;
+                let rhs = emit_expr(e, state, &mut prim_counts, param_names)?;
                 writeln!(out, "        {rhs};")
                     .map_err(|e| GawainError::Codegen(e.to_string()))?;
             }
@@ -54,124 +50,90 @@ pub fn emit_stmts(
 }
 
 pub fn emit_expr(
-    expr: &Expr,
-    state: &str,
-    delay_idx: usize,
-    filter_idx: usize,
+    expr:        &Expr,
+    state:       &str,
+    prim_counts: &mut HashMap<&'static str, usize>,
     param_names: &[String],
-) -> Result<(String, usize, usize)> {
+) -> Result<String> {
     match expr {
-        Expr::Literal(n) => Ok((format!("{n}_f32"), delay_idx, filter_idx)),
+        Expr::Literal(n) => Ok(format!("{n}_f32")),
 
-        // Only access via s.params if the identifier is a declared parameter;
-        // local variables (stream bindings, let targets) are emitted as-is.
         Expr::Ident(name) => {
             if param_names.iter().any(|p| p == name) {
-                Ok((format!("{state}.params.{name}"), delay_idx, filter_idx))
+                Ok(format!("{state}.params.{name}"))
             } else {
-                Ok((name.clone(), delay_idx, filter_idx))
+                Ok(name.clone())
             }
         }
 
         Expr::BinOp { op, left, right } => {
-            let (l, di, fi) = emit_expr(left, state, delay_idx, filter_idx, param_names)?;
-            let (r, di, fi) = emit_expr(right, state, di, fi, param_names)?;
+            let l = emit_expr(left, state, prim_counts, param_names)?;
+            let r = emit_expr(right, state, prim_counts, param_names)?;
             let op_str = match op {
                 BinOp::Add => "+",
                 BinOp::Sub => "-",
                 BinOp::Mul => "*",
                 BinOp::Div => "/",
-                BinOp::Pow => {
-                    return Ok((format!("({l}).powf({r})"), di, fi));
-                }
+                BinOp::Pow => return Ok(format!("({l}).powf({r})")),
             };
-            Ok((format!("({l} {op_str} {r})"), di, fi))
+            Ok(format!("({l} {op_str} {r})"))
         }
 
         Expr::Neg(inner) => {
-            let (code, di, fi) = emit_expr(inner, state, delay_idx, filter_idx, param_names)?;
-            Ok((format!("(-{code})"), di, fi))
+            let code = emit_expr(inner, state, prim_counts, param_names)?;
+            Ok(format!("(-{code})"))
         }
 
         Expr::MethodCall { receiver, method, args } => {
-            let (recv_code, mut di, mut fi) =
-                emit_expr(receiver, state, delay_idx, filter_idx, param_names)?;
+            let recv_code = emit_expr(receiver, state, prim_counts, param_names)?;
 
-            // All method calls clone the receiver so variables can be reused
-            // in subsequent operations or mix() arguments (value semantics).
             match method.as_str() {
-                "delay" => {
-                    let idx = di;
-                    di     += 1;
-                    let time_expr = args.get(0)
-                        .map(|a| emit_expr(a, state, di, fi, param_names).map(|r| r.0))
-                        .unwrap_or_else(|| Ok(format!("{state}.params.time")))?;
-                    let fb_expr = args.get(1)
-                        .map(|a| emit_expr(a, state, di, fi, param_names).map(|r| r.0))
-                        .unwrap_or_else(|| Ok(format!("{state}.params.feedback")))?;
-
-                    let code = format!(
-                        "{{\n            let mut _tmp = ({recv_code}).clone();\n            \
-                         {state}._delay_{idx}.set_delay(Duration::from_ms({time_expr}), {state}.sample_rate);\n            \
-                         {state}._delay_{idx}.process(&mut _tmp, Percentage::new({fb_expr}));\n            \
-                         _tmp\n        }}"
-                    );
-                    Ok((code, di, fi))
-                }
-
-                "lowpass" | "highpass" => {
-                    let idx = fi;
-                    fi     += 1;
-                    let filter_type = if method == "lowpass" {
-                        "FilterType::Lowpass"
-                    } else {
-                        "FilterType::Highpass"
-                    };
-                    let cutoff_expr = args.get(0)
-                        .map(|a| emit_expr(a, state, di, fi, param_names).map(|r| r.0))
-                        .unwrap_or_else(|| Ok(format!("{state}.params.cutoff")))?;
-
-                    let code = format!(
-                        "{{\n            let mut _tmp = ({recv_code}).clone();\n            \
-                         {state}._filter_{idx}.update({filter_type}, Frequency::new({cutoff_expr}), 0.7071, {state}.sample_rate);\n            \
-                         {state}._filter_{idx}.process(&mut _tmp);\n            \
-                         _tmp\n        }}"
-                    );
-                    Ok((code, di, fi))
-                }
-
-                "gain" => {
-                    let gain_expr = args.get(0)
-                        .map(|a| emit_expr(a, state, di, fi, param_names).map(|r| r.0))
-                        .unwrap_or_else(|| Ok("1.0_f32".to_owned()))?;
-                    Ok((
-                        format!("{{ let mut _tmp = ({recv_code}).clone(); _tmp.apply_gain({gain_expr}); _tmp }}"),
-                        di, fi,
-                    ))
-                }
-
+                // `mix` has a stream expression as its first arg, so it cannot
+                // be pre-emitted as a scalar.  Keep it as a special case.
                 "mix" => {
-                    // mix(other, t): self * (1-t) + other * t, returned as new value.
                     let other_expr = args.get(0)
-                        .map(|a| emit_expr(a, state, di, fi, param_names).map(|r| r.0))
+                        .map(|a| emit_expr(a, state, prim_counts, param_names))
                         .unwrap_or_else(|| Ok("_dry".to_owned()))?;
                     let t_expr = args.get(1)
-                        .map(|a| emit_expr(a, state, di, fi, param_names).map(|r| r.0))
+                        .map(|a| emit_expr(a, state, prim_counts, param_names))
                         .unwrap_or_else(|| Ok("0.5_f32".to_owned()))?;
-                    Ok((
-                        format!("{{ let mut _tmp = ({recv_code}).clone(); _tmp.lerp_mix(&({other_expr}), {t_expr}); _tmp }}"),
-                        di, fi,
+                    Ok(format!(
+                        "{{ let mut _tmp = ({recv_code}).clone(); _tmp.lerp_mix(&({other_expr}), {t_expr}); _tmp }}"
                     ))
                 }
 
                 other => {
-                    Ok((format!("/* TODO: unhandled method '{other}' */ {recv_code}"), di, fi))
+                    if let Some(prim) = registry::lookup(other) {
+                        // Consume the primitive's state slot index *before*
+                        // emitting args so that nested calls get later indices
+                        // (matches the traversal order in codegen_state.rs).
+                        let idx = if prim.get_state_type(192_000).is_some() {
+                            let c = prim_counts.entry(prim.name).or_insert(0);
+                            let i = *c;
+                            *c += 1;
+                            i
+                        } else {
+                            0 // stateless — field name unused
+                        };
+
+                        let field = prim.field_name(idx);
+
+                        // Pre-emit scalar args.
+                        let arg_strs: Vec<String> = args.iter()
+                            .map(|a| emit_expr(a, state, prim_counts, param_names))
+                            .collect::<Result<_>>()?;
+                        let arg_refs: Vec<&str> = arg_strs.iter().map(String::as_str).collect();
+
+                        Ok((prim.emit)(&recv_code, &arg_refs, state, &field))
+                    } else {
+                        Ok(format!("/* TODO: unhandled method '{other}' */ {recv_code}"))
+                    }
                 }
             }
         }
 
         Expr::FuncCall { name, args: _ } => {
-            Ok((format!("/* TODO: free function '{name}' */ 0.0_f32"), delay_idx, filter_idx))
+            Ok(format!("/* TODO: free function '{name}' */ 0.0_f32"))
         }
     }
 }

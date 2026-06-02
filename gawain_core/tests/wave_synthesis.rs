@@ -610,4 +610,11 @@ fn chain_with_wavefolder_distorts_signal_as_expected() {
         peak > 0.9 && peak < 1.0,
         "Wavefolder should fold peaks back below 1.0, got {peak}"
     );
+
+    let wavefolder = Waveshaper { shape_kind: ShapeKind::Wavefolder };
+    let folded = wavefolder.process_sample(1.5);
+    assert!(
+        folded < 1.0,
+        "Wavefolder should fold 1.5 back below 1.0, got {folded}"
+    );
 }

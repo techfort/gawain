@@ -74,7 +74,7 @@ pub fn generate(script: &Script, cfg: &CodegenConfig) -> Result<String> {
     writeln!(out)?;
     writeln!(out, "use gawain_core::{{AudioProcessor, StereoProcessor, GawainPlugin,")?;
     writeln!(out, "    ProcessContext, SignalStream, BiquadFilter, DelayLine, FilterType,")?;
-    writeln!(out, "    Frequency, Duration, Percentage, WaveType,")?;
+    writeln!(out, "    Frequency, Duration, Percentage, WaveType, Waveshaper, ShapeKind,")?;
     writeln!(out, "    ParamMeta, ParamUnit, CurveKind}};")?;
     writeln!(out)?;
 
@@ -129,11 +129,6 @@ pub fn generate(script: &Script, cfg: &CodegenConfig) -> Result<String> {
     writeln!(out)?;
 
     writeln!(out, "    fn update_params(&mut self, p: {}Params) {{", name)?;
-    for f in &state_fields {
-        if let Some(ref update) = f.update_expr {
-            writeln!(out, "        {};", update)?;
-        }
-    }
     writeln!(out, "        self.params = p;")?;
     writeln!(out, "    }}")?;
     writeln!(out, "}}")?;
@@ -181,8 +176,8 @@ pub fn generate(script: &Script, cfg: &CodegenConfig) -> Result<String> {
     writeln!(out)?;
     writeln!(out, "    fn reset(&mut self) {{")?;
     for f in &state_fields {
-        if let Some(ref reset) = f.reset_expr {
-            writeln!(out, "        {};", reset)?;
+        if f.has_reset {
+            writeln!(out, "        self.state.{}.reset();", f.field_name)?;
         }
     }
     writeln!(out, "    }}")?;
@@ -339,6 +334,6 @@ process_unified(input)
         assert!(code.contains("struct SpaceEchoState"));
         assert!(code.contains("impl AudioProcessor<128> for SpaceEcho"));
         assert!(code.contains("_delay_0"));
-        assert!(code.contains("_filter_0"));
+        assert!(code.contains("_lowpass_0"));
     }
 }

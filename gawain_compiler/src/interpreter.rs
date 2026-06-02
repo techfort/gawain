@@ -7,19 +7,18 @@
 ///
 /// # Design
 ///
-/// The pre-scan pass counts every `.lowpass`, `.highpass`, and `.delay` call
-/// site in the process block (traversed in AST order).  It allocates exactly
-/// that many `BiquadFilter` and `RingDelay` objects upfront.
+/// The pre-scan pass counts every stateful DSP call site in the process block
+/// (traversed in AST order) using the [`registry`].  It allocates exactly that
+/// many [`registry::InterpState`] objects upfront in a flat `Vec`.
 ///
-/// During evaluation, monotonically incrementing counters (`fi`, `di`) index
-/// into those arrays.  Because Gawain-Script process blocks have no branches
-/// or loops, the counter always addresses the same physical state object for
-/// the same call site — equivalent to what the code generator would produce.
+/// During evaluation, a single monotonically incrementing counter (`si`) indexes
+/// into that `Vec`.  Because GawainScript process blocks have no branches or
+/// loops, the counter always addresses the same physical state object for the
+/// same call site — equivalent to what the code generator would produce.
 
 use std::collections::HashMap;
-use gawain_core::{BiquadFilter, FilterType, Frequency};
 use crate::ast::{AudioUnit, BinOp, Expr, Script, Stmt};
-use crate::dsp_state::RingDelay;
+use crate::registry::{self, InterpState};
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Public interpreter
@@ -31,10 +30,8 @@ pub struct PluginInterpreter {
     sample_rate: f32,
     params:      HashMap<String, f32>,
     // Separate state pools for unified and stereo blocks so they never alias.
-    u_filters: Vec<BiquadFilter>,
-    u_delays:  Vec<Box<RingDelay>>,
-    s_filters: Vec<BiquadFilter>,
-    s_delays:  Vec<Box<RingDelay>>,
+    u_states: Vec<InterpState>,
+    s_states: Vec<InterpState>,
 }
 
 impl PluginInterpreter {
@@ -49,23 +46,15 @@ impl PluginInterpreter {
             params.insert(p.name.clone(), v);
         }
 
-        let (uf, ud) = script.process_unified.as_ref()
-            .map(|b| count_sites(&b.body))
-            .unwrap_or((0, 0));
+        let u_states = script.process_unified.as_ref()
+            .map(|b| alloc_states(&b.body))
+            .unwrap_or_default();
 
-        let (sf, sd) = script.process_stereo.as_ref()
-            .map(|b| count_sites(&b.body))
-            .unwrap_or((0, 0));
+        let s_states = script.process_stereo.as_ref()
+            .map(|b| alloc_states(&b.body))
+            .unwrap_or_default();
 
-        Self {
-            script,
-            sample_rate,
-            params,
-            u_filters: (0..uf).map(|_| BiquadFilter::identity()).collect(),
-            u_delays:  (0..ud).map(|_| Box::new(RingDelay::new())).collect(),
-            s_filters: (0..sf).map(|_| BiquadFilter::identity()).collect(),
-            s_delays:  (0..sd).map(|_| Box::new(RingDelay::new())).collect(),
-        }
+        Self { script, sample_rate, params, u_states, s_states }
     }
 
     // ── Parameter API ─────────────────────────────────────────────────────────
@@ -73,8 +62,6 @@ impl PluginInterpreter {
     /// Set a parameter by name.  Returns `false` if the name is unknown.
     pub fn set_param(&mut self, name: &str, raw_value: f32) -> bool {
         if let Some(v) = self.params.get_mut(name) {
-            // Percentages are stored as 0-1 inside the interpreter.
-            // Callers pass raw values (Hz, ms, 0-1 for %).
             *v = raw_value;
             true
         } else {
@@ -92,9 +79,8 @@ impl PluginInterpreter {
         self.script.params.iter().map(|p| p.name.as_str())
     }
 
-    /// Metadata for display / help.
-    pub fn plugin_name(&self) -> &str    { &self.script.meta.name }
-    pub fn plugin_author(&self) -> &str  { &self.script.meta.author }
+    pub fn plugin_name(&self)    -> &str { &self.script.meta.name }
+    pub fn plugin_author(&self)  -> &str { &self.script.meta.author }
     pub fn plugin_version(&self) -> &str { &self.script.meta.version }
 
     pub fn param_schema(&self) -> &[crate::ast::ParamDef] {
@@ -116,22 +102,20 @@ impl PluginInterpreter {
         let mut env = HashMap::new();
         env.insert(input_name, block.to_vec());
 
-        let mut fi = 0usize;
-        let mut di = 0usize;
-        let sr  = self.sample_rate;
-        let len = block.len();
+        let mut si  = 0usize;
+        let sr      = self.sample_rate;
+        let len     = block.len();
 
         let result = eval_block(
             &body, env, &self.params,
-            &mut self.u_filters, &mut fi,
-            &mut self.u_delays,  &mut di,
+            &mut self.u_states, &mut si,
             sr, len,
         );
 
         if let Some(streams) = result {
             if let Some(out) = streams.into_iter().next() {
-                let copy_len = out.len().min(block.len());
-                block[..copy_len].copy_from_slice(&out[..copy_len]);
+                let n = out.len().min(block.len());
+                block[..n].copy_from_slice(&out[..n]);
             }
         }
         true
@@ -150,14 +134,12 @@ impl PluginInterpreter {
         env.insert(il, left[..len].to_vec());
         env.insert(ir, right[..len].to_vec());
 
-        let mut fi = 0usize;
-        let mut di = 0usize;
-        let sr = self.sample_rate;
+        let mut si = 0usize;
+        let sr     = self.sample_rate;
 
         let result = eval_block(
             &body, env, &self.params,
-            &mut self.s_filters, &mut fi,
-            &mut self.s_delays,  &mut di,
+            &mut self.s_states, &mut si,
             sr, len,
         );
 
@@ -174,47 +156,46 @@ impl PluginInterpreter {
         true
     }
 
-    /// Clear all filter and delay-line state (silence buffers, reset phase).
+    /// Clear all DSP state (silence buffers, reset filters).
     pub fn reset(&mut self) {
-        for f in &mut self.u_filters { f.reset(); }
-        for d in &mut self.u_delays  { d.reset(); }
-        for f in &mut self.s_filters { f.reset(); }
-        for d in &mut self.s_delays  { d.reset(); }
+        for s in &mut self.u_states { s.reset(); }
+        for s in &mut self.s_states { s.reset(); }
     }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Pre-scan: count DSP call sites in a statement list
+// Pre-scan: allocate state slots in AST traversal order
 // ─────────────────────────────────────────────────────────────────────────────
 
-fn count_sites(stmts: &[Stmt]) -> (usize, usize) {
-    let mut nf = 0usize;
-    let mut nd = 0usize;
+fn alloc_states(stmts: &[Stmt]) -> Vec<InterpState> {
+    let mut out = Vec::new();
     for stmt in stmts {
         match stmt {
-            Stmt::Assign { value, .. } => count_expr(value, &mut nf, &mut nd),
-            Stmt::Return(es)           => es.iter().for_each(|e| count_expr(e, &mut nf, &mut nd)),
-            Stmt::Expr(e)              => count_expr(e, &mut nf, &mut nd),
+            Stmt::Assign { value, .. } => alloc_expr(value, &mut out),
+            Stmt::Return(es)           => es.iter().for_each(|e| alloc_expr(e, &mut out)),
+            Stmt::Expr(e)              => alloc_expr(e, &mut out),
         }
     }
-    (nf, nd)
+    out
 }
 
-fn count_expr(expr: &Expr, nf: &mut usize, nd: &mut usize) {
-    match expr {
-        Expr::MethodCall { receiver, method, args } => {
-            count_expr(receiver, nf, nd);
-            match method.as_str() {
-                "lowpass" | "highpass" => *nf += 1,
-                "delay"               => *nd += 1,
-                _ => {}
+fn alloc_expr(expr: &Expr, out: &mut Vec<InterpState>) {
+    if let Expr::MethodCall { receiver, method, args } = expr {
+        // Recurse into receiver first (matches emit traversal order).
+        alloc_expr(receiver, out);
+        if let Some(prim) = registry::lookup(method) {
+            if let Some(make) = prim.make_state {
+                out.push(make());
             }
-            args.iter().for_each(|a| count_expr(a, nf, nd));
         }
-        Expr::BinOp { left, right, .. } => { count_expr(left, nf, nd); count_expr(right, nf, nd); }
-        Expr::Neg(e) => count_expr(e, nf, nd),
-        Expr::FuncCall { args, .. } => args.iter().for_each(|a| count_expr(a, nf, nd)),
-        _ => {}
+        args.iter().for_each(|a| alloc_expr(a, out));
+    } else {
+        match expr {
+            Expr::BinOp { left, right, .. } => { alloc_expr(left, out); alloc_expr(right, out); }
+            Expr::Neg(e)                    => alloc_expr(e, out),
+            Expr::FuncCall { args, .. }     => args.iter().for_each(|a| alloc_expr(a, out)),
+            _                               => {}
+        }
     }
 }
 
@@ -222,47 +203,41 @@ fn count_expr(expr: &Expr, nf: &mut usize, nd: &mut usize) {
 // Evaluation
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Evaluate a statement list; return all streams from the `return` statement.
 fn eval_block(
-    stmts:   &[Stmt],
+    stmts:  &[Stmt],
     mut env: HashMap<String, Vec<f32>>,
     params:  &HashMap<String, f32>,
-    filters: &mut [BiquadFilter],
-    fi:      &mut usize,
-    delays:  &mut [Box<RingDelay>],
-    di:      &mut usize,
+    states:  &mut Vec<InterpState>,
+    si:      &mut usize,
     sr:      f32,
     len:     usize,
 ) -> Option<Vec<Vec<f32>>> {
     for stmt in stmts {
         match stmt {
             Stmt::Assign { target, value } => {
-                let s = eval_stream(value, &env, params, filters, fi, delays, di, sr, len);
+                let s = eval_stream(value, &env, params, states, si, sr, len);
                 env.insert(target.clone(), s);
             }
             Stmt::Return(exprs) => {
                 let outs: Vec<Vec<f32>> = exprs.iter()
-                    .map(|e| eval_stream(e, &env, params, filters, fi, delays, di, sr, len))
+                    .map(|e| eval_stream(e, &env, params, states, si, sr, len))
                     .collect();
                 return Some(outs);
             }
-            Stmt::Expr(e) => { eval_stream(e, &env, params, filters, fi, delays, di, sr, len); }
+            Stmt::Expr(e) => { eval_stream(e, &env, params, states, si, sr, len); }
         }
     }
     None
 }
 
-/// Evaluate an expression that yields a sample stream.
 fn eval_stream(
-    expr:    &Expr,
-    env:     &HashMap<String, Vec<f32>>,
-    params:  &HashMap<String, f32>,
-    filters: &mut [BiquadFilter],
-    fi:      &mut usize,
-    delays:  &mut [Box<RingDelay>],
-    di:      &mut usize,
-    sr:      f32,
-    len:     usize,
+    expr:   &Expr,
+    env:    &HashMap<String, Vec<f32>>,
+    params: &HashMap<String, f32>,
+    states: &mut Vec<InterpState>,
+    si:     &mut usize,
+    sr:     f32,
+    len:    usize,
 ) -> Vec<f32> {
     match expr {
         Expr::Ident(name) => {
@@ -270,41 +245,12 @@ fn eval_stream(
         }
 
         Expr::MethodCall { receiver, method, args } => {
-            let mut stream = eval_stream(receiver, env, params, filters, fi, delays, di, sr, len);
+            let mut stream = eval_stream(receiver, env, params, states, si, sr, len);
 
             match method.as_str() {
-                "lowpass" | "highpass" => {
-                    let cutoff = args.first()
-                        .map(|a| eval_scalar(a, params))
-                        .unwrap_or(2000.0)
-                        .max(1.0);
-                    let kind = if method == "lowpass" {
-                        FilterType::Lowpass
-                    } else {
-                        FilterType::Highpass
-                    };
-                    let f = &mut filters[*fi];
-                    f.update(kind, Frequency::new(cutoff), gawain_core::primitives::BUTTERWORTH_Q, sr);
-                    for s in &mut stream { *s = f.process_sample(*s); }
-                    *fi += 1;
-                }
-
-                "delay" => {
-                    let time_ms  = args.first().map(|a| eval_scalar(a, params)).unwrap_or(200.0).max(0.0);
-                    let feedback = args.get(1).map(|a| eval_scalar(a, params)).unwrap_or(0.0).clamp(0.0, 0.99);
-                    delays[*di].process(&mut stream, time_ms, feedback, sr);
-                    *di += 1;
-                }
-
-                "gain" => {
-                    let amount = args.first().map(|a| eval_scalar(a, params)).unwrap_or(1.0);
-                    for s in &mut stream { *s *= amount; }
-                }
-
                 "mix" => {
-                    // .mix(wet_expr, t_expr)  →  dry*(1-t) + wet*t
                     let wet = args.first()
-                        .map(|a| eval_stream(a, env, params, filters, fi, delays, di, sr, len))
+                        .map(|a| eval_stream(a, env, params, states, si, sr, len))
                         .unwrap_or_else(|| vec![0.0; len]);
                     let t = args.get(1).map(|a| eval_scalar(a, params)).unwrap_or(0.5).clamp(0.0, 1.0);
                     let dry = 1.0 - t;
@@ -313,8 +259,21 @@ fn eval_stream(
                     }
                 }
 
-                _ => {
-                    // Unknown method — pass through unchanged (forward compat).
+                other => {
+                    if let Some(prim) = registry::lookup(other) {
+                        let scalar_args: Vec<f32> = args.iter()
+                            .map(|a| eval_scalar(a, params))
+                            .collect();
+
+                        if prim.make_state.is_some() {
+                            let state_idx = *si;
+                            *si += 1;
+                            (prim.eval)(&mut stream, &scalar_args, Some(&mut states[state_idx]), sr);
+                        } else {
+                            (prim.eval)(&mut stream, &scalar_args, None, sr);
+                        }
+                    }
+                    // Unknown methods pass through unchanged (forward compat).
                 }
             }
             stream
@@ -328,7 +287,6 @@ fn eval_stream(
     }
 }
 
-/// Evaluate a scalar (non-stream) expression.
 fn eval_scalar(expr: &Expr, params: &HashMap<String, f32>) -> f32 {
     match expr {
         Expr::Literal(n)  => *n as f32,
@@ -345,7 +303,6 @@ fn eval_scalar(expr: &Expr, params: &HashMap<String, f32>) -> f32 {
                 BinOp::Pow => l.powf(r),
             }
         }
-        // Streams used in scalar context — return peak? Use 0 as safe default.
         _ => 0.0,
     }
 }
@@ -426,11 +383,9 @@ process_unified(input)
     fn lowpass_attenuates_above_cutoff() {
         let script = parse(MINIMAL_LOWPASS).unwrap();
         let mut plugin = PluginInterpreter::new(script, 44_100.0);
-        // 8 kHz signal through 1 kHz lowpass → should be heavily attenuated.
         let signal = sine(8_000.0, 44_100.0, 0.1);
-        // Prime the filter (first few blocks have transients).
         let out = process_n_blocks(&mut plugin, &signal, 512);
-        let steady = &out[out.len() / 2..]; // second half is steady-state
+        let steady = &out[out.len() / 2..];
         assert!(
             peak(steady) < 0.15,
             "8 kHz through 1 kHz LP should be <15% amplitude, got {:.4}",
@@ -442,8 +397,8 @@ process_unified(input)
     fn lowpass_passes_below_cutoff() {
         let script = parse(MINIMAL_LOWPASS).unwrap();
         let mut plugin = PluginInterpreter::new(script, 44_100.0);
-        plugin.set_param("cutoff", 8_000.0); // 8 kHz cutoff
-        let signal = sine(200.0, 44_100.0, 0.1); // 200 Hz tone
+        plugin.set_param("cutoff", 8_000.0);
+        let signal = sine(200.0, 44_100.0, 0.1);
         let out = process_n_blocks(&mut plugin, &signal, 512);
         let steady = &out[out.len() / 2..];
         assert!(
@@ -455,14 +410,12 @@ process_unified(input)
 
     #[test]
     fn delay_produces_echo_at_correct_position() {
-        // 10 ms delay at 1 kHz fake SR = exactly 10 samples.
         let fake_sr = 1_000.0_f32;
         let script  = parse(MINIMAL_DELAY).unwrap();
         let mut plugin = PluginInterpreter::new(script, fake_sr);
-        plugin.set_param("time", 10.0);      // 10 ms
+        plugin.set_param("time", 10.0);
         plugin.set_param("feedback", 0.5);
 
-        // Impulse at sample 0 in a 64-sample block.
         let mut block = vec![0.0_f32; 64];
         block[0] = 1.0;
         plugin.process_unified(&mut block);
@@ -501,11 +454,9 @@ process_unified(input)
         plugin.set_param("time", 5.0);
         plugin.set_param("feedback", 0.9);
 
-        // Fill delay with content.
         let mut loud = vec![1.0_f32; 64];
         plugin.process_unified(&mut loud);
 
-        // Reset — delay buffer should be silent.
         plugin.reset();
 
         let mut silence = vec![0.0_f32; 64];

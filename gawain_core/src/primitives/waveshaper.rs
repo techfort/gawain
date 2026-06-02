@@ -1,4 +1,4 @@
-use crate::{signal::SignalStream, types::{Frequency, Sample, SampleRate}};
+use crate::types::Sample;
 
 #[derive(Debug, Clone, Copy)]
 pub enum ShapeKind {

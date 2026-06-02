@@ -31,6 +31,7 @@ pub mod gui_parser;
 pub mod interpreter;
 pub mod lexer;
 pub mod parser;
+pub mod registry;
 
 pub use ast::Script;
 pub use codegen::{generate, CodegenConfig};
